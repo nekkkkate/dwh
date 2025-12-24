@@ -13,7 +13,7 @@ DECLARE
     v_db_name VARCHAR(50);
     v_conn_str TEXT;
     v_sql TEXT;
-    v_dwh_conn_str TEXT := 'host=postgres port=5432 dbname=postgres user=postgres password=password';
+    v_dwh_conn_str TEXT := 'host=postgres port=5432 dbname=dw_retail user=postgres password=password';
 BEGIN
     -- Определяем branch_key и database_name по имени филиала
     SELECT branch_key, database_name INTO v_branch_key, v_db_name
@@ -48,7 +48,7 @@ BEGIN
         )',
         v_dwh_conn_str, p_branch_name
     );
-    PERFORM dblink_exec(v_conn_str, v_sql);
+    PERFORM dblink_exec(v_conn_str, v_sql, false);
     
     -- 2. Восстановление categories из DWH в филиал
     RAISE NOTICE 'Восстановление категорий...';
@@ -68,7 +68,7 @@ BEGIN
         )',
         v_dwh_conn_str, p_branch_name
     );
-    PERFORM dblink_exec(v_conn_str, v_sql);
+    PERFORM dblink_exec(v_conn_str, v_sql, false);
     
     -- 3. Восстановление products из DWH в филиал
     RAISE NOTICE 'Восстановление продуктов...';
@@ -94,7 +94,7 @@ BEGIN
         )',
         v_dwh_conn_str, p_branch_name, p_branch_name
     );
-    PERFORM dblink_exec(v_conn_str, v_sql);
+    PERFORM dblink_exec(v_conn_str, v_sql, false);
     
     -- 4. Восстановление product_category связей
     RAISE NOTICE 'Восстановление связей продукт-категория...';
@@ -120,7 +120,7 @@ BEGIN
         )',
         v_dwh_conn_str, p_branch_name, p_branch_name
     );
-    PERFORM dblink_exec(v_conn_str, v_sql);
+    PERFORM dblink_exec(v_conn_str, v_sql, false);
     
     -- 5. Восстановление продаж (sale) за указанный период
     RAISE NOTICE 'Восстановление продаж за период % - %...', p_date_from, p_date_to;
@@ -151,7 +151,7 @@ BEGIN
         )',
         v_dwh_conn_str, v_branch_key, p_branch_name, p_date_from, p_date_to
     );
-    PERFORM dblink_exec(v_conn_str, v_sql);
+    PERFORM dblink_exec(v_conn_str, v_sql, false);
     
     -- 6. Восстановление позиций продаж (sale_item) за указанный период
     RAISE NOTICE 'Восстановление позиций продаж...';
@@ -181,7 +181,7 @@ BEGIN
         )',
         v_dwh_conn_str, v_branch_key, p_branch_name, p_date_from, p_date_to
     );
-    PERFORM dblink_exec(v_conn_str, v_sql);
+    PERFORM dblink_exec(v_conn_str, v_sql, false);
     
     -- 7. Обновление in_total для всех продаж на основе суммы позиций
     RAISE NOTICE 'Обновление итоговых сумм продаж...';
@@ -189,7 +189,7 @@ BEGIN
               SET in_total = COALESCE((SELECT SUM(si.line_total) FROM sale_item si WHERE si.sale_id = s.id), 0),
                   modified_date = now()
               WHERE EXISTS (SELECT 1 FROM sale_item si WHERE si.sale_id = s.id)';
-    PERFORM dblink_exec(v_conn_str, v_sql);
+    PERFORM dblink_exec(v_conn_str, v_sql, false);
     
     RAISE NOTICE 'Восстановление данных завершено для филиала: %', p_branch_name;
 END;
