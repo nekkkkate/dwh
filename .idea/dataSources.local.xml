@@ -12,10 +12,14 @@
         <introspection-scope>
           <node negative="1">
             <node kind="database" negative="1" />
-            <node kind="database" qname="@">
+            <node kind="database">
+              <name qname="@" />
+              <name qname="filial_west" />
               <node kind="schema" qname="@" />
             </node>
-            <node kind="database" qname="dw_retail">
+            <node kind="database">
+              <name qname="dw_retail" />
+              <name qname="filial_east" />
               <node kind="schema" negative="1" />
             </node>
           </node>
