@@ -14,6 +14,7 @@ DECLARE
     v_conn_str TEXT;
     v_sql TEXT;
     v_dwh_conn_str TEXT := 'host=postgres port=5432 dbname=dw_retail user=postgres password=password';
+    v_rec RECORD;
 BEGIN
     -- Определяем branch_key и database_name по имени филиала
     SELECT branch_key, database_name INTO v_branch_key, v_db_name
@@ -32,156 +33,151 @@ BEGIN
     
     -- 1. Восстановление customers из DWH в филиал
     RAISE NOTICE 'Восстановление клиентов...';
-    v_sql := format('
-        INSERT INTO customer (customer_uid, customer_name, modified_date)
-        SELECT 
-            customer_uid,
-            customer_name,
-            load_date
-        FROM dblink(%L, 
-            ''SELECT customer_uid, customer_name, load_date 
-              FROM dwh.dim_customer 
-              WHERE source_system = ''''%s'''' AND is_current = true''
-        ) AS t(customer_uid UUID, customer_name VARCHAR(100), load_date TIMESTAMPTZ)
-        WHERE NOT EXISTS (
-            SELECT 1 FROM customer c WHERE c.customer_uid = t.customer_uid
-        )',
-        v_dwh_conn_str, p_branch_name
-    );
-    PERFORM dblink_exec(v_conn_str, v_sql, false);
+    FOR v_rec IN 
+        SELECT customer_uid, customer_name, load_date
+        FROM dwh.dim_customer
+        WHERE source_system = p_branch_name AND is_current = true
+    LOOP
+        v_sql := format('
+            INSERT INTO customer (customer_uid, customer_name, modified_date)
+            SELECT %L::UUID, %L, %L::TIMESTAMPTZ
+            WHERE NOT EXISTS (SELECT 1 FROM customer WHERE customer_uid = %L::UUID)',
+            v_rec.customer_uid, v_rec.customer_name, v_rec.load_date, v_rec.customer_uid
+        );
+        PERFORM dblink_exec(v_conn_str, v_sql, false);
+    END LOOP;
     
     -- 2. Восстановление categories из DWH в филиал
     RAISE NOTICE 'Восстановление категорий...';
-    v_sql := format('
-        INSERT INTO category (category_uid, category_name, modified_date)
-        SELECT 
-            category_uid,
-            category_name,
-            load_date
-        FROM dblink(%L, 
-            ''SELECT category_uid, category_name, load_date 
-              FROM dwh.dim_category 
-              WHERE source_system = ''''%s'''' AND is_current = true''
-        ) AS t(category_uid UUID, category_name VARCHAR(100), load_date TIMESTAMPTZ)
-        WHERE NOT EXISTS (
-            SELECT 1 FROM category c WHERE c.category_uid = t.category_uid
-        )',
-        v_dwh_conn_str, p_branch_name
-    );
-    PERFORM dblink_exec(v_conn_str, v_sql, false);
+    FOR v_rec IN 
+        SELECT category_uid, category_name, load_date
+        FROM dwh.dim_category
+        WHERE source_system = p_branch_name AND is_current = true
+    LOOP
+        v_sql := format('
+            INSERT INTO category (category_uid, category_name, modified_date)
+            SELECT %L::UUID, %L, %L::TIMESTAMPTZ
+            WHERE NOT EXISTS (SELECT 1 FROM category WHERE category_uid = %L::UUID)',
+            v_rec.category_uid, v_rec.category_name, v_rec.load_date, v_rec.category_uid
+        );
+        PERFORM dblink_exec(v_conn_str, v_sql, false);
+    END LOOP;
     
     -- 3. Восстановление products из DWH в филиал
     RAISE NOTICE 'Восстановление продуктов...';
-    v_sql := format('
-        INSERT INTO product (product_uid, sku, product_name, price, modified_date)
+    FOR v_rec IN 
         SELECT 
-            product_uid,
-            sku,
-            product_name,
-            COALESCE(avg_price, 0) as price,
-            load_date
-        FROM dblink(%L, 
-            ''SELECT dp.product_uid, dp.sku, dp.product_name, 
-                    COALESCE(AVG(fs.unit_price), 0) as avg_price, dp.load_date
-              FROM dwh.dim_product dp
-              LEFT JOIN dwh.fact_sales fs ON fs.product_key = dp.product_key 
-                  AND fs.source_system = ''''%s''''
-              WHERE dp.source_system = ''''%s'''' AND dp.is_current = true
-              GROUP BY dp.product_uid, dp.sku, dp.product_name, dp.load_date''
-        ) AS t(product_uid UUID, sku TEXT, product_name VARCHAR(100), avg_price NUMERIC, load_date TIMESTAMPTZ)
-        WHERE NOT EXISTS (
-            SELECT 1 FROM product p WHERE p.product_uid = t.product_uid
-        )',
-        v_dwh_conn_str, p_branch_name, p_branch_name
-    );
-    PERFORM dblink_exec(v_conn_str, v_sql, false);
+            dp.product_uid,
+            dp.sku,
+            dp.product_name,
+            COALESCE(AVG(fs.unit_price), 0) as avg_price,
+            dp.load_date
+        FROM dwh.dim_product dp
+        LEFT JOIN dwh.fact_sales fs ON fs.product_key = dp.product_key 
+            AND fs.source_system = p_branch_name
+        WHERE dp.source_system = p_branch_name AND dp.is_current = true
+        GROUP BY dp.product_uid, dp.sku, dp.product_name, dp.load_date
+    LOOP
+        v_sql := format('
+            INSERT INTO product (product_uid, sku, product_name, price, modified_date)
+            SELECT %L::UUID, %L, %L, %s::NUMERIC, %L::TIMESTAMPTZ
+            WHERE NOT EXISTS (SELECT 1 FROM product WHERE product_uid = %L::UUID)',
+            v_rec.product_uid, v_rec.sku, v_rec.product_name, v_rec.avg_price, 
+            v_rec.load_date, v_rec.product_uid
+        );
+        PERFORM dblink_exec(v_conn_str, v_sql, false);
+    END LOOP;
     
     -- 4. Восстановление product_category связей
     RAISE NOTICE 'Восстановление связей продукт-категория...';
-    v_sql := format('
-        INSERT INTO product_category (product_id, category_id, uid_product_category, modified_date)
+    FOR v_rec IN 
         SELECT 
-            p.id as product_id,
-            c.id as category_id,
-            source_uid,
-            load_date
-        FROM dblink(%L, 
-            ''SELECT dp.product_uid, dc.category_uid, dpc.source_uid, dpc.load_date
-              FROM dwh.dim_product_category dpc
-              JOIN dwh.dim_product dp ON dp.product_key = dpc.product_key
-              JOIN dwh.dim_category dc ON dc.category_key = dpc.category_key
-              WHERE dp.source_system = ''''%s'''' AND dp.is_current = true
-                AND dc.source_system = ''''%s'''' AND dc.is_current = true''
-        ) AS t(product_uid UUID, category_uid UUID, source_uid UUID, load_date TIMESTAMPTZ)
-        JOIN product p ON p.product_uid = t.product_uid
-        JOIN category c ON c.category_uid = t.category_uid
-        WHERE NOT EXISTS (
-            SELECT 1 FROM product_category pc WHERE pc.uid_product_category = t.source_uid
-        )',
-        v_dwh_conn_str, p_branch_name, p_branch_name
-    );
-    PERFORM dblink_exec(v_conn_str, v_sql, false);
+            dp.product_uid,
+            dc.category_uid,
+            dpc.source_uid,
+            dpc.load_date
+        FROM dwh.dim_product_category dpc
+        JOIN dwh.dim_product dp ON dp.product_key = dpc.product_key
+        JOIN dwh.dim_category dc ON dc.category_key = dpc.category_key
+        WHERE dp.source_system = p_branch_name AND dp.is_current = true
+            AND dc.source_system = p_branch_name AND dc.is_current = true
+    LOOP
+        v_sql := format('
+            INSERT INTO product_category (product_id, category_id, uid_product_category, modified_date)
+            SELECT p.id, c.id, %L::UUID, %L::TIMESTAMPTZ
+            FROM product p, category c
+            WHERE p.product_uid = %L::UUID AND c.category_uid = %L::UUID
+                AND NOT EXISTS (
+                    SELECT 1 FROM product_category pc WHERE pc.uid_product_category = %L::UUID
+                )',
+            v_rec.source_uid, v_rec.load_date, v_rec.product_uid, 
+            v_rec.category_uid, v_rec.source_uid
+        );
+        PERFORM dblink_exec(v_conn_str, v_sql, false);
+    END LOOP;
     
     -- 5. Восстановление продаж (sale) за указанный период
     RAISE NOTICE 'Восстановление продаж за период % - %...', p_date_from, p_date_to;
-    v_sql := format('
-        INSERT INTO sale (customer_id, sale_date, sale_uid, in_total, modified_date)
-        SELECT 
-            c.id as customer_id,
-            sale_date,
-            sale_uid,
-            COALESCE(in_total, 0) as in_total,
-            load_date
-        FROM dblink(%L, 
-            ''SELECT DISTINCT fs.sale_uid, fs.sale_date, dc.customer_uid,
-                    (SELECT SUM(si.quantity * si.unit_price)
-                     FROM dwh.fact_sales si
-                     WHERE si.sale_uid = fs.sale_uid) as in_total,
-                    fs.load_date
-              FROM dwh.fact_sales fs
-              JOIN dwh.dim_customer dc ON dc.customer_key = fs.customer_key
-              WHERE fs.branch_key = %s
-                AND fs.source_system = ''''%s''''
-                AND fs.sale_date >= ''''%s''''::timestamptz
-                AND fs.sale_date <= ''''%s''''::timestamptz''
-        ) AS t(sale_uid UUID, sale_date TIMESTAMPTZ, customer_uid UUID, in_total NUMERIC, load_date TIMESTAMPTZ)
-        JOIN customer c ON c.customer_uid = t.customer_uid
-        WHERE NOT EXISTS (
-            SELECT 1 FROM sale s WHERE s.sale_uid = t.sale_uid
-        )',
-        v_dwh_conn_str, v_branch_key, p_branch_name, p_date_from, p_date_to
-    );
-    PERFORM dblink_exec(v_conn_str, v_sql, false);
+    FOR v_rec IN 
+        SELECT DISTINCT 
+            fs.sale_uid,
+            fs.sale_date,
+            dc.customer_uid,
+            COALESCE((
+                SELECT SUM(si.quantity * si.unit_price)
+                FROM dwh.fact_sales si
+                WHERE si.sale_uid = fs.sale_uid
+            ), 0) as in_total,
+            fs.load_date
+        FROM dwh.fact_sales fs
+        JOIN dwh.dim_customer dc ON dc.customer_key = fs.customer_key
+        WHERE fs.branch_key = v_branch_key
+            AND fs.source_system = p_branch_name
+            AND fs.sale_date >= p_date_from
+            AND fs.sale_date <= p_date_to
+    LOOP
+        v_sql := format('
+            INSERT INTO sale (customer_id, sale_date, sale_uid, in_total, modified_date)
+            SELECT c.id, %L::TIMESTAMPTZ, %L::UUID, %s::NUMERIC, %L::TIMESTAMPTZ
+            FROM customer c
+            WHERE c.customer_uid = %L::UUID
+                AND NOT EXISTS (SELECT 1 FROM sale WHERE sale_uid = %L::UUID)',
+            v_rec.sale_date, v_rec.sale_uid, v_rec.in_total, v_rec.load_date,
+            v_rec.customer_uid, v_rec.sale_uid
+        );
+        PERFORM dblink_exec(v_conn_str, v_sql, false);
+    END LOOP;
     
     -- 6. Восстановление позиций продаж (sale_item) за указанный период
     RAISE NOTICE 'Восстановление позиций продаж...';
-    v_sql := format('
-        INSERT INTO sale_item (sale_id, product_id, quantity, unit_price, sale_item_uid, modified_date)
+    FOR v_rec IN 
         SELECT 
-            s.id as sale_id,
-            p.id as product_id,
-            quantity,
-            unit_price,
-            sale_item_uid,
-            load_date
-        FROM dblink(%L, 
-            ''SELECT fs.sale_item_uid, fs.sale_uid, dp.product_uid, 
-                    fs.quantity, fs.unit_price, fs.load_date
-              FROM dwh.fact_sales fs
-              JOIN dwh.dim_product dp ON dp.product_key = fs.product_key
-              WHERE fs.branch_key = %s
-                AND fs.source_system = ''''%s''''
-                AND fs.sale_date >= ''''%s''''::timestamptz
-                AND fs.sale_date <= ''''%s''''::timestamptz''
-        ) AS t(sale_item_uid UUID, sale_uid UUID, product_uid UUID, quantity INT, unit_price NUMERIC, load_date TIMESTAMPTZ)
-        JOIN sale s ON s.sale_uid = t.sale_uid
-        JOIN product p ON p.product_uid = t.product_uid
-        WHERE NOT EXISTS (
-            SELECT 1 FROM sale_item si WHERE si.sale_item_uid = t.sale_item_uid
-        )',
-        v_dwh_conn_str, v_branch_key, p_branch_name, p_date_from, p_date_to
-    );
-    PERFORM dblink_exec(v_conn_str, v_sql, false);
+            fs.sale_item_uid,
+            fs.sale_uid,
+            dp.product_uid,
+            fs.quantity,
+            fs.unit_price,
+            fs.load_date
+        FROM dwh.fact_sales fs
+        JOIN dwh.dim_product dp ON dp.product_key = fs.product_key
+        WHERE fs.branch_key = v_branch_key
+            AND fs.source_system = p_branch_name
+            AND fs.sale_date >= p_date_from
+            AND fs.sale_date <= p_date_to
+    LOOP
+        v_sql := format('
+            INSERT INTO sale_item (sale_id, product_id, quantity, unit_price, sale_item_uid, modified_date)
+            SELECT s.id, p.id, %s, %s::NUMERIC, %L::UUID, %L::TIMESTAMPTZ
+            FROM sale s, product p
+            WHERE s.sale_uid = %L::UUID AND p.product_uid = %L::UUID
+                AND NOT EXISTS (
+                    SELECT 1 FROM sale_item si WHERE si.sale_item_uid = %L::UUID
+                )',
+            v_rec.quantity, v_rec.unit_price, v_rec.sale_item_uid, v_rec.load_date,
+            v_rec.sale_uid, v_rec.product_uid, v_rec.sale_item_uid
+        );
+        PERFORM dblink_exec(v_conn_str, v_sql, false);
+    END LOOP;
     
     -- 7. Обновление in_total для всех продаж на основе суммы позиций
     RAISE NOTICE 'Обновление итоговых сумм продаж...';
