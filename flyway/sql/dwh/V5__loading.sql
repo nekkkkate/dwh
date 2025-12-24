@@ -12,9 +12,10 @@ BEGIN
 
         EXECUTE format('
             INSERT INTO dwh.dim_customer (
-                customer_uid, customer_name, source_system
+                customer_key, customer_uid, customer_name, source_system
             )
             SELECT
+                nextval(''dwh.dim_customer_customer_key_seq''),
                 c.customer_uid,
                 c.customer_name,
                 %L
@@ -29,9 +30,10 @@ BEGIN
 
         EXECUTE format('
             INSERT INTO dwh.dim_category (
-                category_uid, category_name, source_system
+                category_key, category_uid, category_name, source_system
             )
             SELECT
+                nextval(''dwh.dim_category_category_key_seq''),
                 cat.category_uid,
                 cat.category_name,
                 %L
@@ -46,9 +48,10 @@ BEGIN
 
         EXECUTE format('
             INSERT INTO dwh.dim_product (
-                product_uid, product_name, sku, source_system
+                product_key, product_uid, product_name, sku, source_system
             )
             SELECT
+                nextval(''dwh.dim_product_product_key_seq''),
                 p.product_uid,
                 p.product_name,
                 p.sku,
@@ -64,9 +67,10 @@ BEGIN
 
         EXECUTE format('
             INSERT INTO dwh.dim_product_category (
-                product_key, category_key, source_uid
+                product_category_key, product_key, category_key, source_uid
             )
             SELECT
+                nextval(''dwh.dim_product_category_product_category_key_seq''),
                 dp.product_key,
                 dc.category_key,
                 pc.uid_product_category
@@ -85,9 +89,10 @@ BEGIN
 
         EXECUTE format('
             INSERT INTO dwh.dim_sale (
-                sale_uid, sale_number, source_system
+                sale_key, sale_uid, sale_number, source_system
             )
             SELECT
+                nextval(''dwh.dim_sale_sale_key_seq''),
                 s.sale_uid,
                 ''SALE-'' || s.id::text,
                 %L
@@ -140,11 +145,12 @@ BEGIN
 
         EXECUTE format('
             INSERT INTO dwh.fact_sales (
-                customer_key, product_key, branch_key, sale_key,
+                sale_item_key, customer_key, product_key, branch_key, sale_key,
                 sale_date_key, sale_uid, sale_item_uid, quantity,
                 unit_price, sale_date, source_system
             )
             SELECT
+                nextval(''dwh.fact_sales_sale_item_key_seq''),
                 dc.customer_key,
                 dp.product_key,
                 %s as branch_key,

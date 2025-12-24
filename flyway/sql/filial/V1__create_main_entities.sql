@@ -1,14 +1,22 @@
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
 
+-- Создание последовательностей для первичных ключей
+CREATE SEQUENCE IF NOT EXISTS customer_id_seq;
+CREATE SEQUENCE IF NOT EXISTS product_id_seq;
+CREATE SEQUENCE IF NOT EXISTS category_id_seq;
+CREATE SEQUENCE IF NOT EXISTS product_category_id_seq;
+CREATE SEQUENCE IF NOT EXISTS sale_id_seq;
+CREATE SEQUENCE IF NOT EXISTS sale_item_id_seq;
+
 CREATE TABLE IF NOT EXISTS customer (
-  id int GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  id int PRIMARY KEY DEFAULT nextval('customer_id_seq'),
   customer_name VARCHAR(50) NOT NULL,
   customer_uid uuid NOT NULL DEFAULT gen_random_uuid(),
   modified_date timestamptz NOT NULL DEFAULT now()
 );
 
 CREATE TABLE IF NOT EXISTS product (
-  id int GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  id int PRIMARY KEY DEFAULT nextval('product_id_seq'),
   sku text UNIQUE NOT NULL,
   product_name VARCHAR(50) NOT NULL,
   price numeric(12,2) NOT NULL CHECK (price >= 0),
@@ -17,14 +25,14 @@ CREATE TABLE IF NOT EXISTS product (
 );
 
 CREATE TABLE IF NOT EXISTS category (
-  id int GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  id int PRIMARY KEY DEFAULT nextval('category_id_seq'),
   category_name VARCHAR(50) UNIQUE NOT NULL,
   category_uid uuid NOT NULL DEFAULT gen_random_uuid(),
   modified_date timestamptz NOT NULL DEFAULT now()
 );
 
 CREATE TABLE IF NOT EXISTS product_category (
-  id int GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  id int PRIMARY KEY DEFAULT nextval('product_category_id_seq'),
   product_id int NOT NULL,
   category_id int NOT NULL,
   uid_product_category uuid NOT NULL DEFAULT gen_random_uuid(),
@@ -33,7 +41,7 @@ CREATE TABLE IF NOT EXISTS product_category (
 );
 
 CREATE TABLE IF NOT EXISTS sale (
-  id int GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  id int PRIMARY KEY DEFAULT nextval('sale_id_seq'),
   customer_id int NOT NULL,
   sale_date timestamptz NOT NULL DEFAULT now(),
   in_total numeric(12,2) NOT NULL DEFAULT 0,
@@ -42,7 +50,7 @@ CREATE TABLE IF NOT EXISTS sale (
 );
 
 CREATE TABLE IF NOT EXISTS sale_item (
-  id int GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  id int PRIMARY KEY DEFAULT nextval('sale_item_id_seq'),
   sale_id int NOT NULL,
   product_id int NOT NULL,
   quantity int NOT NULL CHECK (quantity > 0),

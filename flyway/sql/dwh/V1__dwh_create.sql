@@ -2,8 +2,17 @@ CREATE EXTENSION IF NOT EXISTS pgcrypto;
 
 CREATE SCHEMA IF NOT EXISTS dwh;
 
+-- Создание последовательностей для первичных ключей
+CREATE SEQUENCE IF NOT EXISTS dwh.dim_customer_customer_key_seq;
+CREATE SEQUENCE IF NOT EXISTS dwh.dim_category_category_key_seq;
+CREATE SEQUENCE IF NOT EXISTS dwh.dim_product_product_key_seq;
+CREATE SEQUENCE IF NOT EXISTS dwh.dim_product_category_product_category_key_seq;
+CREATE SEQUENCE IF NOT EXISTS dwh.dim_branch_branch_key_seq;
+CREATE SEQUENCE IF NOT EXISTS dwh.dim_sale_sale_key_seq;
+CREATE SEQUENCE IF NOT EXISTS dwh.fact_sales_sale_item_key_seq;
+
 CREATE TABLE IF NOT EXISTS dwh.dim_customer (
-    customer_key SERIAL PRIMARY KEY,
+    customer_key INT PRIMARY KEY DEFAULT nextval('dwh.dim_customer_customer_key_seq'),
     customer_uid UUID UNIQUE NOT NULL,
     customer_name VARCHAR(100) NOT NULL,
     source_system VARCHAR(50) NOT NULL,
@@ -14,7 +23,7 @@ CREATE TABLE IF NOT EXISTS dwh.dim_customer (
 );
 
 CREATE TABLE IF NOT EXISTS dwh.dim_category (
-    category_key SERIAL PRIMARY KEY,
+    category_key INT PRIMARY KEY DEFAULT nextval('dwh.dim_category_category_key_seq'),
     category_uid UUID UNIQUE NOT NULL,
     category_name VARCHAR(100) NOT NULL,
     source_system VARCHAR(50) NOT NULL,
@@ -25,7 +34,7 @@ CREATE TABLE IF NOT EXISTS dwh.dim_category (
 );
 
 CREATE TABLE IF NOT EXISTS dwh.dim_product (
-    product_key SERIAL PRIMARY KEY,
+    product_key INT PRIMARY KEY DEFAULT nextval('dwh.dim_product_product_key_seq'),
     product_uid UUID UNIQUE NOT NULL,
     product_name VARCHAR(100) NOT NULL,
     sku TEXT NOT NULL,
@@ -37,7 +46,7 @@ CREATE TABLE IF NOT EXISTS dwh.dim_product (
 );
 
 CREATE TABLE IF NOT EXISTS dwh.dim_product_category (
-    product_category_key SERIAL PRIMARY KEY,
+    product_category_key INT PRIMARY KEY DEFAULT nextval('dwh.dim_product_category_product_category_key_seq'),
     product_key INT NOT NULL,
     category_key INT NOT NULL,
     source_uid UUID UNIQUE NOT NULL,
@@ -48,7 +57,7 @@ CREATE TABLE IF NOT EXISTS dwh.dim_product_category (
 );
 
 CREATE TABLE IF NOT EXISTS dwh.dim_branch (
-    branch_key SERIAL PRIMARY KEY,
+    branch_key INT PRIMARY KEY DEFAULT nextval('dwh.dim_branch_branch_key_seq'),
     branch_name VARCHAR(100) NOT NULL,
     database_name VARCHAR(50) UNIQUE NOT NULL,
     city VARCHAR(100),
@@ -57,7 +66,7 @@ CREATE TABLE IF NOT EXISTS dwh.dim_branch (
 );
 
 CREATE TABLE IF NOT EXISTS dwh.dim_sale (
-    sale_key SERIAL PRIMARY KEY,
+    sale_key INT PRIMARY KEY DEFAULT nextval('dwh.dim_sale_sale_key_seq'),
     sale_uid UUID UNIQUE NOT NULL,
     sale_number VARCHAR(50),
     source_system VARCHAR(50) NOT NULL
@@ -78,7 +87,7 @@ CREATE TABLE IF NOT EXISTS dwh.dim_date (
 );
 
 CREATE TABLE IF NOT EXISTS dwh.fact_sales (
-    sale_item_key SERIAL PRIMARY KEY,
+    sale_item_key INT PRIMARY KEY DEFAULT nextval('dwh.fact_sales_sale_item_key_seq'),
 
     customer_key INT NOT NULL,
     product_key INT NOT NULL,
